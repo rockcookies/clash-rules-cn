@@ -17,8 +17,8 @@ sources:
     parser: yaml
 
   # ==================== 国内常用应用 ====================
-  blackmatrix7-wechat:
-    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/WeChat/WeChat.yaml
+  mcx-tencent:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/tencent.yaml
     parser: yaml
   mcx-bilibili:
     url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/bilibili.yaml
@@ -120,9 +120,9 @@ rulesets:
     behavior: domain
     sources: [mcx-douyin]
     outputs: [yaml, text]
-  wechat:
-    behavior: domain # 注意：blackmatrix7 的 Clash 规则通常是 classical 格式，若转换工具不支持混用请改为 domain 或确认其内容
-    sources: [blackmatrix7-wechat]
+  tencent:
+    behavior: domain
+    sources: [mcx-tencent]
     outputs: [yaml, text]
 
   # --- AI ---
