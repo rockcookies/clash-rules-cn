@@ -1,8 +1,11 @@
 # Build output
 /work/
+/.work/
+/.work-bin/
+/.cache/
 /dist/
-clash-rule-cn
-clash-rule-cn.exe
+/clash-rule-cn
+/clash-rule-cn.exe
 
 
 # Logs

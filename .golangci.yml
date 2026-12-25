@@ -18,22 +18,20 @@ linters:
     - sloglint         # slog discipline (ctx variants, key-value style)
     # Modernization (Go 1.21-1.27 idioms)
     - modernize
-
-linters-settings:
-  sloglint:
-    context: all       # require *-Context call variants
-    attr-only: true    # typed attributes only, no inline key-value pairs
-  revive:
-    rules:
-      - name: package-comments
-      - name: exported
-      - name: error-strings
+  settings:
+    sloglint:
+      context: all       # require *-Context call variants
+      attr-only: true    # typed attributes only, no inline key-value pairs
+    revive:
+      rules:
+        - name: package-comments
+        - name: exported
+        - name: error-strings
+  exclusions:
+    paths:
+      - testdata
 
 formatters:
   enable:
     - gofmt
     - gofumpt
-
-issues:
-  exclude-dirs:
-    - testdata

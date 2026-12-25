@@ -1,39 +1,71 @@
-// Package parser 将原始 provider 输入（Clash YAML payload 或按行的文本）转换为已校验的规则 IR。format 与 behavior 始终显式声明——parser 绝不猜测（PRD F03）。
+// Package parser 把上游原始字节解析为规则字符串，并按 behavior 转换为规则 IR。
+// 解析器通过包内注册表按显式名字选用，新增格式只需写一个函数并在注册表加一行。
 package parser
 
 import (
-	"context"
-	"io"
+	"net/netip"
+	"strings"
 
 	"github.com/samber/oops"
 
-	"github.com/rockcookies/clash-rule-cn/internal/rule"
+	"github.com/rockcookies/clash-rules-cn/internal/rule"
 )
 
 var ob = oops.In("parser")
 
-// oopsJoin 将多个 error 合并为一条 oops error 链。
-func oopsJoin(errs ...error) error {
-	return oops.Join(errs...)
+// Parser 把上游原始字节解析为规则字符串列表。
+type Parser func(data []byte) ([]string, error)
+
+var parsers = map[string]Parser{
+	"yaml": parsePayloadYAML,
+	"text": parseTextLines,
+	"cidr": parseCIDRLines,
 }
 
-// Format 标识一种输入序列化格式。注册于 CLI 的 parser registry；未知 format 在配置预检时被拒绝。
-type Format string
-
-// 本 engine 认识的输入 format（M0）。
-const (
-	FormatYAML Format = "yaml"
-	FormatText Format = "text"
-)
-
-// Parser 将一份原始输入转换为显式声明 behavior 的规则 IR。实现必须无状态，且可安全并发使用。
-type Parser interface {
-	Format() Format
-	Parse(ctx context.Context, behavior rule.Behavior, r io.Reader) (rule.Set, rule.Stats, error)
+// Get 返回指定名字的解析器；名字必须显式指定（空名字或未知名字返回 false）。
+func Get(name string) (Parser, bool) {
+	p, ok := parsers[name]
+	return p, ok
 }
 
-// Limits 限定单个 source 可包含的内容规模（PRD §12 budget）。
-const (
-	MaxSourceEntries  = 1_000_000
-	MaxRecordedErrors = 20
-)
+// Convert 按 behavior 把原始条目转换为规范 IR；无法解析的条目跳过并计入 skipped。
+func Convert(behavior rule.Behavior, items []string) (rules []rule.Rule, skipped int) {
+	rules = make([]rule.Rule, 0, len(items))
+	for _, item := range items {
+		r, err := parseItem(behavior, item)
+		if err != nil {
+			skipped++
+			continue
+		}
+		rules = append(rules, r)
+	}
+	return rules, skipped
+}
+
+func parseTextLines(data []byte) ([]string, error) {
+	text := strings.ReplaceAll(string(stripBOM(data)), "\r\n", "\n")
+	lines := strings.Split(text, "\n")
+	items := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		items = append(items, line)
+	}
+	return items, nil
+}
+
+func parseCIDRLines(data []byte) ([]string, error) {
+	lines, err := parseTextLines(data)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if _, parseErr := netip.ParsePrefix(line); parseErr == nil {
+			items = append(items, line)
+		}
+	}
+	return items, nil
+}

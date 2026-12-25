@@ -1,261 +1,288 @@
 package engine
 
 import (
-	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
-	"github.com/rockcookies/clash-rule-cn/internal/config"
-	"github.com/rockcookies/clash-rule-cn/internal/validation"
+	"github.com/rockcookies/clash-rules-cn/internal/config"
 )
 
-func fixtureConfig(domainList, cidrList string) string {
-	return `
-version: 1
-fetch:
-  concurrency: 2
-  per_host: 1
-  timeout: 5s
-  retries: 0
-  max_source_bytes: 1048576
-  max_total_bytes: 4194304
-  allow_hosts: []
-  allow_stale: false
-cache:
-  max_bytes: 16777216
-  max_age: 24h
-validation:
-  max_drop_ratio: 0.20
-  max_growth_ratio: 1.00
-  reject_empty: true
-  max_invalid_rules: 0
-  deletion_requires_approval: true
-sources:
-  fixture-domains:
-    kind: local
-    path: local/domains.list
-    format: text
-    behavior: domain
-    required: true
-    min_rules: 1
-  fixture-cidr:
-    kind: local
-    path: local/cidr.list
-    format: text
-    behavior: ipcidr
-    required: true
-    min_rules: 1
-rulesets:
-  test-domains:
-    behavior: domain
-    inputs: [{source: fixture-domains}]
-    processors: [{type: normalize}, {type: dedup}]
-    outputs: [yaml, text]
-    min_rules: 1
-  test-cidr:
-    behavior: ipcidr
-    inputs: [{source: fixture-cidr}]
-    processors: [{type: normalize}, {type: dedup}]
-    outputs: [yaml, text]
-    min_rules: 1
-` + domainList + cidrList
+func inlineConfig() *config.Config {
+	return &config.Config{
+		Sources: map[string]config.Source{
+			"inline": {Entries: []string{"Example.ORG", "example.org", "+.example.net", ".sub.example", "bad domain!", "+.loyalsoldier.example"}},
+		},
+		Rulesets: map[string]config.Ruleset{
+			"demo": {
+				Behavior: "domain",
+				Sources:  []string{"inline"},
+				Exclude:  []string{"example.net"},
+				Outputs:  []string{"yaml", "text"},
+			},
+		},
+	}
 }
 
-func writeRepo(t *testing.T, domains, cidrs string) string {
+func mustValidate(t *testing.T, cfg *config.Config) *config.Config {
 	t.Helper()
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "local"), 0o755); err != nil {
-		t.Fatal(err)
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("config validate: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "local", "domains.list"), []byte(domains), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "local", "cidr.list"), []byte(cidrs), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return root
+	return cfg
 }
 
-func newTestEngine(t *testing.T, root, domains, cidrs string) *Engine {
-	t.Helper()
-	cfg, err := config.Decode(strings.NewReader(fixtureConfig("", "")))
+func TestRunInlineEndToEnd(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "dist")
+	if err := Run(t.Context(), mustValidate(t, inlineConfig()), Options{OutDir: out}); err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	yamlOut, err := os.ReadFile(filepath.Join(out, "providers", "demo.yaml"))
 	if err != nil {
-		t.Fatalf("config decode: %v", err)
+		t.Fatalf("read yaml: %v", err)
 	}
-	_ = domains
-	_ = cidrs
-	e, err := New(cfg, Options{
-		Root:          root,
-		CacheDir:      filepath.Join(t.TempDir(), "blobs"),
-		MetaDir:       filepath.Join(t.TempDir(), "meta"),
-		EngineVersion: "test",
-		Bootstrap:     true,
-	})
+	textOut, err := os.ReadFile(filepath.Join(out, "providers", "demo.list"))
 	if err != nil {
-		t.Fatalf("engine new: %v", err)
+		t.Fatalf("read text: %v", err)
 	}
-	t.Cleanup(func() { _ = e.Close() })
-	return e
-}
-
-func writeBootstrap(t *testing.T, dir string) {
-	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, validation.BootstrapFile), []byte(validation.BootstrapSentinel), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestSyncBootstrapThenNoChange(t *testing.T) {
-	const domains = "Example.ORG\n+.example.net\n.only-subdomains.example\n"
-	const cidrs = "192.0.2.0/25\n192.0.2.128/25\n2001:db8::/32\n"
-	root := writeRepo(t, domains, cidrs)
-	e := newTestEngine(t, root, domains, cidrs)
-	ctx := context.Background()
-
-	baseline := filepath.Join(root, "baseline-a")
-	writeBootstrap(t, baseline)
-	outA := filepath.Join(root, "out-a")
-	reportA := filepath.Join(root, "report-a.json")
-
-	rep, res, err := e.RunSync(ctx, baseline, outA, reportA)
-	if err != nil {
-		t.Fatalf("bootstrap sync: %v", err)
-	}
-	if !res.PublishChanged {
-		t.Fatal("bootstrap sync should mark publish_changed")
-	}
-	if _, err := validation.VerifySnapshot(outA); err != nil {
-		t.Fatalf("snapshot verify: %v", err)
-	}
-	// Bootstrap 基线内容就是 sentinel，所以 release id 必须存在。
-	if res.ReleaseID == "" {
-		t.Fatal("missing release id")
-	}
-	_ = rep
-
-	// 第二次 sync 以上一次快照为基线：预期无变化。
-	rep2, res2, err := e.RunSync(ctx, outA, filepath.Join(root, "out-b"), filepath.Join(root, "report-b.json"))
-	if err != nil {
-		t.Fatalf("second sync: %v", err)
-	}
-	if res2.PublishChanged {
-		t.Fatalf("no-change sync marked publish_changed: %+v", rep2)
-	}
-	sameRules(t, filepath.Join(outA, "rules"), filepath.Join(root, "out-b", "rules"))
-}
-
-func sameRules(t *testing.T, a, b string) {
-	t.Helper()
-	entriesA, err := os.ReadDir(a)
-	if err != nil {
-		t.Fatal(err)
-	}
-	entriesB, err := os.ReadDir(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entriesA) != len(entriesB) {
-		t.Fatalf("file count differs: %d vs %d", len(entriesA), len(entriesB))
-	}
-	for _, ea := range entriesA {
-		da, err := os.ReadFile(filepath.Join(a, ea.Name()))
-		if err != nil {
-			t.Fatal(err)
+	wantLines := []string{"example.org", ".sub.example", "+.loyalsoldier.example"}
+	for _, want := range wantLines {
+		if !strings.Contains(string(yamlOut), want) {
+			t.Fatalf("yaml missing %q:\n%s", want, yamlOut)
 		}
-		db, err := os.ReadFile(filepath.Join(b, ea.Name()))
-		if err != nil {
-			t.Fatal(err)
+		if !strings.Contains(string(textOut), want) {
+			t.Fatalf("text missing %q:\n%s", want, textOut)
 		}
-		if string(da) != string(db) {
-			t.Fatalf("file %s differs between runs", ea.Name())
+	}
+	if strings.Contains(string(yamlOut), "example.net") {
+		t.Fatalf("excluded domain leaked:\n%s", yamlOut)
+	}
+	if strings.Count(string(textOut), "example.org") != 1 {
+		t.Fatalf("dedup failed:\n%s", textOut)
+	}
+	readme, err := os.ReadFile(filepath.Join(out, "README.md"))
+	if err != nil {
+		t.Fatalf("read readme: %v", err)
+	}
+	if !strings.Contains(string(readme), "demo") {
+		t.Fatalf("readme missing ruleset:\n%s", readme)
+	}
+	for _, absent := range []string{"manifest.json", "SHA256SUMS"} {
+		if _, err := os.Stat(filepath.Join(out, absent)); err == nil {
+			t.Fatalf("%s should not be generated", absent)
 		}
 	}
 }
 
-func TestSyncRejectsBootstrapWithoutFlag(t *testing.T) {
-	root := writeRepo(t, "example.org\n", "192.0.2.0/24\n")
-	cfg, err := config.Decode(strings.NewReader(fixtureConfig("", "")))
+func TestRunReplacesExistingOutDir(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "dist")
+	if err := Run(t.Context(), mustValidate(t, inlineConfig()), Options{OutDir: out}); err != nil {
+		t.Fatalf("first Run: %v", err)
+	}
+	cfg := &config.Config{
+		Sources: map[string]config.Source{
+			"inline": {Entries: []string{"+.new.example"}},
+		},
+		Rulesets: map[string]config.Ruleset{
+			"demo": {Behavior: "domain", Sources: []string{"inline"}},
+		},
+	}
+	if err := Run(t.Context(), mustValidate(t, cfg), Options{OutDir: out}); err != nil {
+		t.Fatalf("second Run: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "providers", "demo.yaml"))
 	if err != nil {
-		t.Fatalf("config decode: %v", err)
+		t.Fatalf("read yaml: %v", err)
 	}
-	e, err := New(cfg, Options{
-		Root:      root,
-		CacheDir:  filepath.Join(t.TempDir(), "blobs"),
-		MetaDir:   filepath.Join(t.TempDir(), "meta"),
-		Bootstrap: false,
-	})
+	if !strings.Contains(string(data), "+.new.example") || strings.Contains(string(data), "example.org") {
+		t.Fatalf("out dir not replaced:\n%s", data)
+	}
+	if _, err := os.Stat(filepath.Join(out, "providers", "demo.list")); err == nil {
+		t.Fatal("stale .list file survived replacement")
+	}
+}
+
+func TestRunEmptyRulesetFailsAndKeepsOldOutDir(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "dist")
+	if err := Run(t.Context(), mustValidate(t, inlineConfig()), Options{OutDir: out}); err != nil {
+		t.Fatalf("first Run: %v", err)
+	}
+	before, err := os.ReadFile(filepath.Join(out, "providers", "demo.yaml"))
 	if err != nil {
-		t.Fatalf("engine new: %v", err)
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = e.Close() })
-	baseline := filepath.Join(root, "baseline")
-	writeBootstrap(t, baseline)
-	_, _, err = e.RunSync(context.Background(), baseline, filepath.Join(root, "out"), "")
-	if err == nil || !strings.Contains(err.Error(), "--bootstrap") {
-		t.Fatalf("bootstrap guard not enforced: %v", err)
+	bad := &config.Config{
+		Sources: map[string]config.Source{
+			"inline": {Entries: []string{"bad domain!", "https://nope"}},
+		},
+		Rulesets: map[string]config.Ruleset{
+			"demo": {Behavior: "domain", Sources: []string{"inline"}, Outputs: []string{"yaml", "text"}},
+		},
 	}
-	if _, err := os.Stat(filepath.Join(root, "out")); err == nil {
-		t.Fatal("out created despite failure")
+	if err := Run(t.Context(), mustValidate(t, bad), Options{OutDir: out}); err == nil {
+		t.Fatal("empty ruleset accepted")
+	}
+	after, err := os.ReadFile(filepath.Join(out, "providers", "demo.yaml"))
+	if err != nil {
+		t.Fatalf("old output damaged: %v", err)
+	}
+	if string(before) != string(after) {
+		t.Fatal("old output modified despite failure")
 	}
 }
 
-func TestSyncDropGuardrail(t *testing.T) {
-	root := writeRepo(t, "example.org\nexample.net\nexample.com\nexample.dev\nexample.io\n", "192.0.2.0/24\n")
-	e := newTestEngine(t, root, "", "")
-	ctx := context.Background()
+func TestRunHTTPRemoteSource(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		_, _ = w.Write([]byte("payload:\n  - '+.remote.example'\n  - 'inline.example'\n  - 'bad value!'\n"))
+	}))
+	defer srv.Close()
 
-	baseline := filepath.Join(root, "baseline")
-	writeBootstrap(t, baseline)
-	outA := filepath.Join(root, "out-a")
-	if _, _, err := e.RunSync(ctx, baseline, outA, ""); err != nil {
-		t.Fatalf("bootstrap sync: %v", err)
+	cfg := &config.Config{
+		Sources: map[string]config.Source{
+			"remote": {URL: srv.URL, Parser: "yaml"},
+			"local":  {Entries: []string{"inline.example", "+.local.example"}},
+		},
+		Rulesets: map[string]config.Ruleset{
+			"demo": {Behavior: "domain", Sources: []string{"remote", "local"}},
+		},
 	}
-
-	// 把 domain 源缩减到低于 20% 丢弃阈值。
-	if err := os.WriteFile(filepath.Join(root, "local", "domains.list"), []byte("example.org\n"), 0o644); err != nil {
+	out := filepath.Join(t.TempDir(), "dist")
+	if err := Run(t.Context(), mustValidate(t, cfg), Options{OutDir: out}); err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("remote calls = %d, want 1", calls.Load())
+	}
+	data, err := os.ReadFile(filepath.Join(out, "providers", "demo.yaml"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	e2 := newTestEngine(t, root, "", "")
-	_, _, err := e2.RunSync(ctx, outA, filepath.Join(root, "out-c"), "")
-	if err == nil || !strings.Contains(err.Error(), "dropped") {
-		t.Fatalf("drop guardrail not enforced: %v", err)
+	for _, want := range []string{"+.remote.example", "inline.example", "+.local.example"} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("missing %q in:\n%s", want, data)
+		}
 	}
-	if _, err := os.Stat(filepath.Join(root, "out-c")); err == nil {
-		t.Fatal("out created despite guardrail rejection")
+	if strings.Count(string(data), "inline.example") != 1 {
+		t.Fatalf("duplicate across sources not deduped:\n%s", data)
 	}
 }
 
-func TestSyncSourceMinRules(t *testing.T) {
-	root := writeRepo(t, "example.org\n", "192.0.2.0/24\n")
-	// min_rules: 1 已满足；现在把源置空触发它。
-	if err := os.WriteFile(filepath.Join(root, "local", "domains.list"), []byte("# only a comment\n"), 0o644); err != nil {
+func TestRunRemoteFailureKeepsOldOutDir(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "dist")
+	if err := Run(t.Context(), mustValidate(t, inlineConfig()), Options{OutDir: out}); err != nil {
+		t.Fatalf("first Run: %v", err)
+	}
+	before, err := os.ReadFile(filepath.Join(out, "providers", "demo.yaml"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	e2 := newTestEngine(t, root, "", "")
-	baseline := filepath.Join(root, "baseline")
-	writeBootstrap(t, baseline)
-	_, _, err := e2.RunSync(context.Background(), baseline, filepath.Join(root, "out"), "")
-	if err == nil || !strings.Contains(err.Error(), "min_rules") {
-		t.Fatalf("source min_rules not enforced: %v", err)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "0")
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	cfg := &config.Config{
+		Sources: map[string]config.Source{
+			"remote": {URL: srv.URL, Parser: "yaml"},
+		},
+		Rulesets: map[string]config.Ruleset{
+			"demo": {Behavior: "domain", Sources: []string{"remote"}, Outputs: []string{"yaml", "text"}},
+		},
+	}
+	if err := Run(t.Context(), mustValidate(t, cfg), Options{OutDir: out}); err == nil {
+		t.Fatal("remote 500 accepted")
+	}
+	after, err := os.ReadFile(filepath.Join(out, "providers", "demo.yaml"))
+	if err != nil {
+		t.Fatalf("old output damaged: %v", err)
+	}
+	if string(before) != string(after) {
+		t.Fatal("old output modified despite remote failure")
 	}
 }
 
-func TestSyncOutMustNotExist(t *testing.T) {
-	root := writeRepo(t, "example.org\n", "192.0.2.0/24\n")
-	e := newTestEngine(t, root, "", "")
-	baseline := filepath.Join(root, "baseline")
-	writeBootstrap(t, baseline)
-	out := filepath.Join(root, "out")
-	if err := os.MkdirAll(out, 0o755); err != nil {
+func TestRunUnknownParserFailsBeforeFetch(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		_, _ = w.Write([]byte("payload:\n  - example.org\n"))
+	}))
+	defer srv.Close()
+	cfg := &config.Config{
+		Sources: map[string]config.Source{
+			"remote": {URL: srv.URL, Parser: "bogus"},
+		},
+		Rulesets: map[string]config.Ruleset{
+			"demo": {Behavior: "domain", Sources: []string{"remote"}},
+		},
+	}
+	out := filepath.Join(t.TempDir(), "dist")
+	err := Run(t.Context(), mustValidate(t, cfg), Options{OutDir: out})
+	if err == nil || !strings.Contains(err.Error(), "unknown parser") {
+		t.Fatalf("unknown parser error = %v", err)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("fetch called %d times before parser validation", calls.Load())
+	}
+	if _, statErr := os.Stat(out); statErr == nil {
+		t.Fatal("out created despite unknown parser")
+	}
+}
+
+func TestRunIPCIDRParseOption(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("# cidrs\n192.0.2.0/24\nnot-a-cidr\n2001:db8::/32\n"))
+	}))
+	defer srv.Close()
+	cfg := &config.Config{
+		Sources: map[string]config.Source{
+			"remote": {URL: srv.URL, Parser: "cidr"},
+		},
+		Rulesets: map[string]config.Ruleset{
+			"cn-ip": {Behavior: "ipcidr", Sources: []string{"remote"}},
+		},
+	}
+	out := filepath.Join(t.TempDir(), "dist")
+	if err := Run(t.Context(), mustValidate(t, cfg), Options{OutDir: out}); err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "providers", "cn-ip.yaml"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := e.RunSync(context.Background(), baseline, out, "")
-	if err == nil || !strings.Contains(err.Error(), "already exists") {
-		t.Fatalf("existing out not rejected: %v", err)
+	if !strings.Contains(string(data), "192.0.2.0/24") || !strings.Contains(string(data), "2001:db8::/32") {
+		t.Fatalf("cidr output = %s", data)
+	}
+	if strings.Contains(string(data), "not-a-cidr") {
+		t.Fatalf("non-cidr leaked: %s", data)
+	}
+}
+
+func TestRunClassicalPreservesOrder(t *testing.T) {
+	cfg := &config.Config{
+		Sources: map[string]config.Source{
+			"inline": {Entries: []string{"DOMAIN-SUFFIX,example.org", "IP-CIDR,192.0.2.0/24,no-resolve", "DOMAIN,api.example.org"}},
+		},
+		Rulesets: map[string]config.Ruleset{
+			"classic": {Behavior: "classical", Sources: []string{"inline"}, Outputs: []string{"text"}},
+		},
+	}
+	out := filepath.Join(t.TempDir(), "dist")
+	if err := Run(t.Context(), mustValidate(t, cfg), Options{OutDir: out}); err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "providers", "classic.list"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "DOMAIN-SUFFIX,example.org\nIP-CIDR,192.0.2.0/24,no-resolve\nDOMAIN,api.example.org\n"
+	if string(data) != want {
+		t.Fatalf("classical order changed:\n%s", data)
 	}
 }

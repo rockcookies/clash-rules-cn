@@ -1,0 +1,182 @@
+sources:
+  # ==================== 基础 / 局域网 / 国内 ====================
+  mcx-private:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/private.yaml
+    parser: yaml
+  mcx-geolocation-cn:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/geolocation-cn.yaml
+    parser: yaml
+  mcx-geolocation-!cn:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/geolocation-!cn.yaml
+    parser: yaml
+  loyal-direct:
+    url: https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/direct.txt
+    parser: yaml
+  loyal-cncidr:
+    url: https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/cncidr.txt
+    parser: yaml
+
+  # ==================== 国内常用应用 ====================
+  blackmatrix7-wechat:
+    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/WeChat/WeChat.yaml
+    parser: yaml
+  mcx-bilibili:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/bilibili.yaml
+    parser: yaml
+  mcx-douyin:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/douyin.yaml
+    parser: yaml
+
+  # ==================== AI 服务 ====================
+  mcx-anthropic:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/anthropic.yaml
+    parser: yaml
+  mcx-openai:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/openai.yaml
+    parser: yaml
+  mcx-cursor:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/cursor.yaml
+    parser: yaml
+  mcx-google-gemini:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/google-gemini.yaml
+    parser: yaml
+
+  # ==================== 国际常用 / 流媒体 / 游戏 ====================
+  mcx-google:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/google.yaml
+    parser: yaml
+  mcx-microsoft:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/microsoft.yaml
+    parser: yaml
+  mcx-apple:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/apple.yaml
+    parser: yaml
+  mcx-youtube:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/youtube.yaml
+    parser: yaml
+  mcx-netflix:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/netflix.yaml
+    parser: yaml
+  mcx-disney:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/disney.yaml
+    parser: yaml
+  mcx-tiktok:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/tiktok.yaml
+    parser: yaml
+  mcx-telegram:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/telegram.yaml
+    parser: yaml
+  mcx-steam:
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/steam.yaml
+    parser: yaml
+
+  # ==================== 本地自定义 ====================
+  custom-direct:
+    entries: []
+  local-openai-static:
+    entries: ['+.oaistatic.com', '+.oaiusercontent.com']
+  local-private:
+    entries: ['localhost', '+.lan', '+.local', '+.internal']
+  local-lan:
+    entries: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7']
+  local-feiniu:
+    entries: ['+.fn.com', '+.idc1.fn', '+.beta1.fn', '+.inner.rt-mart.com']
+
+rulesets:
+  # --- 局域网 / 私有 / 内网 ---
+  private-domain:
+    behavior: domain
+    sources: [local-private]
+    outputs: [yaml, text]
+  lan-ip:
+    behavior: ipcidr
+    sources: [local-lan, mcx-private]
+    outputs: [yaml, text]
+  feiniu:
+    behavior: domain
+    sources: [local-feiniu]
+    outputs: [yaml, text]
+
+  # --- 国内直连 ---
+  cn-direct:
+    behavior: domain
+    sources: [loyal-direct, mcx-geolocation-cn, custom-direct]
+    outputs: [yaml, text]
+  cn-ip:
+    behavior: ipcidr
+    sources: [loyal-cncidr]
+    outputs: [yaml, text]
+  non-cn:
+    behavior: domain
+    sources: [mcx-geolocation-!cn]
+    outputs: [yaml, text]
+
+  # --- 国内应用 ---
+  bilibili:
+    behavior: domain
+    sources: [mcx-bilibili]
+    outputs: [yaml, text]
+  douyin:
+    behavior: domain
+    sources: [mcx-douyin]
+    outputs: [yaml, text]
+  wechat:
+    behavior: domain # 注意：blackmatrix7 的 Clash 规则通常是 classical 格式，若转换工具不支持混用请改为 domain 或确认其内容
+    sources: [blackmatrix7-wechat]
+    outputs: [yaml, text]
+
+  # --- AI ---
+  ai-openai:
+    behavior: domain
+    sources: [mcx-openai, local-openai-static]
+    outputs: [yaml, text]
+  ai-anthropic:
+    behavior: domain
+    sources: [mcx-anthropic]
+    outputs: [yaml, text]
+  ai-gemini:
+    behavior: domain
+    sources: [mcx-google-gemini]
+    outputs: [yaml, text]
+  ai-cursor:
+    behavior: domain
+    sources: [mcx-cursor]
+    outputs: [yaml, text]
+
+  # --- 常用平台 / 流媒体 / 游戏 ---
+  google:
+    behavior: domain
+    sources: [mcx-google]
+    outputs: [yaml, text]
+  microsoft:
+    behavior: domain
+    sources: [mcx-microsoft]
+    outputs: [yaml, text]
+  apple:
+    behavior: domain
+    sources: [mcx-apple]
+    outputs: [yaml, text]
+  youtube:
+    behavior: domain
+    sources: [mcx-youtube]
+    outputs: [yaml, text]
+  netflix:
+    behavior: domain
+    sources: [mcx-netflix]
+    outputs: [yaml, text]
+  disney:
+    behavior: domain
+    sources: [mcx-disney]
+    outputs: [yaml, text]
+  tiktok:
+    behavior: domain
+    sources: [mcx-tiktok]
+    outputs: [yaml, text]
+  telegram:
+    behavior: domain
+    sources: [mcx-telegram]
+    outputs: [yaml, text]
+  steam:
+    behavior: domain
+    sources: [mcx-steam]
+    outputs: [yaml, text]

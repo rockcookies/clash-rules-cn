@@ -5,27 +5,15 @@ import (
 	"context"
 	"io"
 
-	"github.com/samber/oops"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/rockcookies/clash-rule-cn/internal/rule"
+	"github.com/rockcookies/clash-rules-cn/internal/rule"
 )
 
-var ob = oops.In("compiler")
-
-// yamlOut 写出单个 `payload:` 映射，标量统一使用单引号，因此
-// `+.example.net` 这类值不需要手工构造转义（PRD §8.1）。
-type yamlOut struct{}
-
-// NewYAML 返回 yaml 格式的编译器。
-func NewYAML() Compiler { return yamlOut{} }
-
-func (yamlOut) Format() Format { return FormatYAML }
-
-func (yamlOut) Supports(b rule.Behavior) bool { return b.Valid() }
-
-func (yamlOut) Compile(_ context.Context, set rule.Set, w io.Writer) error {
-	lines, err := serializeAll(set)
+// CompileYAML 写出单个 `payload:` 映射，标量统一使用单引号，因此
+// `+.example.net` 这类值不需要手工构造转义。
+func CompileYAML(ctx context.Context, set rule.Set, w io.Writer) error {
+	lines, err := serializeAll(ctx, set)
 	if err != nil {
 		return err
 	}
@@ -49,18 +37,9 @@ func (yamlOut) Compile(_ context.Context, set rule.Set, w io.Writer) error {
 	return ob.Wrapf(enc.Close(), "close yaml encoder")
 }
 
-// textOut 每行写一条规则，LF 行尾，末尾带一个换行符。
-type textOut struct{}
-
-// NewText 返回 text 格式的编译器。
-func NewText() Compiler { return textOut{} }
-
-func (textOut) Format() Format { return FormatText }
-
-func (textOut) Supports(b rule.Behavior) bool { return b.Valid() }
-
-func (textOut) Compile(_ context.Context, set rule.Set, w io.Writer) error {
-	lines, err := serializeAll(set)
+// CompileText 每行写一条规则，LF 行尾，末尾带一个换行符。
+func CompileText(ctx context.Context, set rule.Set, w io.Writer) error {
+	lines, err := serializeAll(ctx, set)
 	if err != nil {
 		return err
 	}
@@ -77,9 +56,12 @@ func (textOut) Compile(_ context.Context, set rule.Set, w io.Writer) error {
 }
 
 // serializeAll 渲染每条规则，遇到任何不匹配都直接失败（fail-closed）。
-func serializeAll(set rule.Set) ([]string, error) {
+func serializeAll(ctx context.Context, set rule.Set) ([]string, error) {
 	lines := make([]string, 0, len(set.Rules))
 	for _, r := range set.Rules {
+		if err := ctx.Err(); err != nil {
+			return nil, ob.Wrapf(err, "compile canceled")
+		}
 		line, err := SerializeRule(set.Behavior, r)
 		if err != nil {
 			return nil, ob.With("ruleset_id", set.ID).Wrapf(err, "serialize rule set")

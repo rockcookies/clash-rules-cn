@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-// FuzzCanonicalDomain 向 CI 提供对抗性域名输入种子；corpus 在每个 PR 上运行，更深入的 fuzz 由人工执行（PRD §14.3）。
+// FuzzCanonicalDomain 提供对抗性域名输入种子；corpus 在每个 PR 上运行。
 func FuzzCanonicalDomain(f *testing.F) {
 	f.Add("example.org")
 	f.Add("+.example.net")
@@ -20,8 +20,15 @@ func FuzzCanonicalDomain(f *testing.F) {
 	f.Add("../../../etc/passwd")
 	f.Add("%2e%2e%2f")
 	f.Add("a.b.c.d.e.f.g.h.i.j.k.l.m.n.o.p.q.r.s.t.u.v.w.x.y.z.example.org")
-	f.Fuzz(func(_ *testing.T, s string) {
+	f.Fuzz(func(t *testing.T, s string) {
 		// NormalizeDomain 绝不允许 panic；这里不限制输入能否被接受，因为任何输入被拒绝都是合法的。
-		_, _, _ = ParseDomainPattern(s)
+		_, value, err := ParseDomainPattern(s)
+		if err != nil {
+			return
+		}
+		norm, err := NormalizeDomain(value)
+		if err != nil || norm != value {
+			t.Fatalf("parsed domain not canonical: %q -> %q -> %q (%v)", s, value, norm, err)
+		}
 	})
 }

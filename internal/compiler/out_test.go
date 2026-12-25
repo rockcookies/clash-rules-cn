@@ -2,16 +2,16 @@ package compiler
 
 import (
 	"bytes"
+	"context"
 	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/rockcookies/clash-rule-cn/internal/parser"
-	"github.com/rockcookies/clash-rule-cn/internal/rule"
+	"github.com/rockcookies/clash-rules-cn/internal/parser"
+	"github.com/rockcookies/clash-rules-cn/internal/rule"
 )
-
-func newTextParse() parser.Parser { return parser.NewText() }
 
 var update = flag.Bool("update", false, "rewrite golden files")
 
@@ -72,18 +72,18 @@ func goldenCases() []goldenCase {
 func TestGoldenCompile(t *testing.T) {
 	for _, tc := range goldenCases() {
 		t.Run(tc.name+"/yaml", func(t *testing.T) {
-			compileGolden(t, NewYAML(), tc.set, tc.yamlFile)
+			compileGolden(t, CompileYAML, tc.set, tc.yamlFile)
 		})
 		t.Run(tc.name+"/text", func(t *testing.T) {
-			compileGolden(t, NewText(), tc.set, tc.textFile)
+			compileGolden(t, CompileText, tc.set, tc.textFile)
 		})
 	}
 }
 
-func compileGolden(t *testing.T, c Compiler, set rule.Set, golden string) {
+func compileGolden(t *testing.T, compile func(context.Context, rule.Set, io.Writer) error, set rule.Set, golden string) {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := c.Compile(t.Context(), set, &buf); err != nil {
+	if err := compile(t.Context(), set, &buf); err != nil {
 		t.Fatalf("Compile error: %v", err)
 	}
 	path := filepath.Join("testdata", "golden", golden)
@@ -107,12 +107,11 @@ func compileGolden(t *testing.T, c Compiler, set rule.Set, golden string) {
 
 func TestCompileDeterministic(t *testing.T) {
 	for _, tc := range goldenCases() {
-		c := NewText()
 		var a, b bytes.Buffer
-		if err := c.Compile(t.Context(), tc.set, &a); err != nil {
+		if err := CompileText(t.Context(), tc.set, &a); err != nil {
 			t.Fatalf("Compile error: %v", err)
 		}
-		if err := c.Compile(t.Context(), tc.set, &b); err != nil {
+		if err := CompileText(t.Context(), tc.set, &b); err != nil {
 			t.Fatalf("Compile error: %v", err)
 		}
 		if !bytes.Equal(a.Bytes(), b.Bytes()) {
@@ -130,32 +129,33 @@ func TestSerializeRuleMismatch(t *testing.T) {
 	}
 }
 
-func TestSerializeRuleRoundTrip(t *testing.T) {
-	// 经 parser 往返：serialize → parse 之后，classical（保序）输出必须
-	// 得到相同的语义 key。
-	set := rule.Set{
-		ID:       "mixed",
-		Behavior: rule.Classical,
-		Rules: []rule.Rule{
-			{Kind: rule.ExactDomain, Value: "api.example.org"},
-			{Kind: rule.CIDR4, Value: "192.0.2.0/24", NoResolve: true},
-			{Kind: rule.DomainKeyword, Value: "ExampleCorp"},
-		},
-	}
-	var buf bytes.Buffer
-	if err := NewText().Compile(t.Context(), set, &buf); err != nil {
-		t.Fatalf("Compile error: %v", err)
-	}
-	got, _, err := newTextParse().Parse(t.Context(), rule.Classical, &buf)
-	if err != nil {
-		t.Fatalf("re-parse error: %v", err)
-	}
-	if len(got.Rules) != len(set.Rules) {
-		t.Fatalf("re-parsed %d rules, want %d", len(got.Rules), len(set.Rules))
-	}
-	for i, want := range set.Rules {
-		if got.Rules[i].Key() != want.Key() {
-			t.Fatalf("rule %d = %+v, want %+v", i, got.Rules[i], want)
-		}
+func TestCompileRoundTrip(t *testing.T) {
+	for _, tc := range goldenCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			if err := CompileYAML(t.Context(), tc.set, &buf); err != nil {
+				t.Fatalf("CompileYAML error: %v", err)
+			}
+			parse, ok := parser.Get("yaml")
+			if !ok {
+				t.Fatal("yaml parser missing")
+			}
+			items, err := parse(buf.Bytes())
+			if err != nil {
+				t.Fatalf("re-parse error: %v", err)
+			}
+			got, skipped := parser.Convert(tc.set.Behavior, items)
+			if skipped != 0 {
+				t.Fatalf("re-parse skipped %d items", skipped)
+			}
+			if len(got) != len(tc.set.Rules) {
+				t.Fatalf("re-parsed %d rules, want %d", len(got), len(tc.set.Rules))
+			}
+			for i, want := range tc.set.Rules {
+				if got[i].Key() != want.Key() {
+					t.Fatalf("rule %d = %+v, want %+v", i, got[i], want)
+				}
+			}
+		})
 	}
 }

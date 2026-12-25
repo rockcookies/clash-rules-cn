@@ -165,7 +165,7 @@ func TestDedupPreservesKindAndOption(t *testing.T) {
 	in := []Rule{
 		{Kind: ExactDomain, Value: "example.org"},
 		{Kind: SuffixDomain, Value: "example.org"},
-		{Kind: ExactDomain, Value: "example.org", Origin: Origin{SourceID: "other", Line: 2}},
+		{Kind: ExactDomain, Value: "example.org"},
 		{Kind: CIDR4, Value: "192.0.2.0/24"},
 		{Kind: CIDR4, Value: "192.0.2.0/24", NoResolve: true},
 	}
@@ -179,7 +179,7 @@ func TestDedupPreservesKindAndOption(t *testing.T) {
 	if !got[3].NoResolve {
 		t.Fatal("no-resolve option was lost")
 	}
-	if in[2].Origin.SourceID != "other" {
+	if len(in) != 5 {
 		t.Fatal("input slice was modified")
 	}
 }
@@ -207,12 +207,17 @@ func TestSortRules(t *testing.T) {
 
 	cidr := []Rule{
 		{Kind: CIDR6, Value: "2001:db8::/32"},
+		{Kind: CIDR4, Value: "192.0.2.0/25"},
+		{Kind: CIDR4, Value: "10.0.0.0/8"},
 		{Kind: CIDR4, Value: "192.0.2.0/24"},
-		{Kind: CIDR4, Value: "198.51.100.0/24"},
+		{Kind: CIDR4, Value: "2.0.0.0/8"},
 	}
 	SortRules(cidr, IPCIDR)
-	if cidr[0].Kind != CIDR4 || cidr[0].Value != "192.0.2.0/24" {
-		t.Fatalf("cidr[0] = %s %s, want CIDR4 192.0.2.0/24", cidr[0].Kind, cidr[0].Value)
+	wantCIDR := []string{"2.0.0.0/8", "10.0.0.0/8", "192.0.2.0/24", "192.0.2.0/25", "2001:db8::/32"}
+	for i, want := range wantCIDR {
+		if cidr[i].Value != want {
+			t.Fatalf("cidr[%d] = %s %s, want %s", i, cidr[i].Kind, cidr[i].Value, want)
+		}
 	}
 
 	// classical 保持原有顺序

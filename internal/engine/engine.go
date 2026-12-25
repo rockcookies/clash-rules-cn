@@ -1,124 +1,181 @@
-// Package engine 编排完整构建：配置预检、基线加载、fetch、parse、process、
-// compile、verify 与候选 staging。engine 从不直接 push Git——发布保留在
-// 受审脚本中（PRD §10.3, §11）。
+// Package engine 编排规则构建：抓取被引用的远程源、解析、合并去重、过滤、
+// 编译，并在全部成功后原子替换输出目录。
 package engine
 
 import (
-	"errors"
-	"fmt"
-	"net/http"
-	"time"
+	"context"
+	"log/slog"
+	"slices"
+	"strings"
 
-	"github.com/rockcookies/clash-rule-cn/internal/cache"
-	"github.com/rockcookies/clash-rule-cn/internal/compiler"
-	"github.com/rockcookies/clash-rule-cn/internal/config"
-	"github.com/rockcookies/clash-rule-cn/internal/parser"
-	"github.com/rockcookies/clash-rule-cn/internal/processor"
-	"github.com/rockcookies/clash-rule-cn/internal/report"
-	"github.com/rockcookies/clash-rule-cn/internal/source"
+	"github.com/samber/oops"
+	"golang.org/x/sync/errgroup"
+
+	"github.com/rockcookies/clash-rules-cn/internal/config"
+	"github.com/rockcookies/clash-rules-cn/internal/parser"
+	"github.com/rockcookies/clash-rules-cn/internal/rule"
+	"github.com/rockcookies/clash-rules-cn/internal/source"
 )
 
-// newHTTPClient 从已校验配置构建加固的 HTTP client。
-func newHTTPClient(cfg config.Config) *http.Client {
-	return source.NewSafeClient(source.SafeClientOptions{
-		AllowHosts:  cfg.Fetch.AllowHosts,
-		Timeout:     cfg.Fetch.Timeout.Std(),
-		DialTimeout: 10 * time.Second,
-	})
-}
+var ob = oops.In("engine")
 
-// Stage sentinel error 供 CLI 将失败映射到退出码（PRD §11.1）。
-var (
-	// ErrStageConfig 映射到退出码 2：配置/参数问题。
-	ErrStageConfig = errors.New("config stage")
-	// ErrStageFetch 映射到退出码 3：fetch 问题。
-	ErrStageFetch = errors.New("fetch stage")
-	// ErrStageParse 映射到退出码 3：parse 问题。
-	ErrStageParse = errors.New("parse stage")
-	// ErrStageGuard 映射到退出码 4：guardrail/编译/校验。
-	ErrStageGuard = errors.New("guard stage")
-	// ErrStageWorkspace 映射到退出码 5：workspace I/O。
-	ErrStageWorkspace = errors.New("workspace stage")
-)
+const fetchConcurrency = 8
 
-// Options 配置一次运行的 engine 实例。
+// Options 配置一次构建。
 type Options struct {
-	Root          string // 仓库根目录；所有配置路径相对它解析
-	CacheDir      string // blob CAS 根目录
-	MetaDir       string // source 校验器记录
-	EngineVersion string
-	Offline       bool
-	NoCache       bool   // 忽略 fetch 校验器并复用记录
-	Bootstrap     bool   // 允许 bootstrap 基线
-	Ruleset       string // 可选的单 ruleset 诊断过滤
+	OutDir string
 }
 
-// Engine 在已加载配置上运行 pipeline。
-type Engine struct {
-	cfg      config.Config
-	opts     Options
-	parsers  map[string]parser.Parser
-	compiler map[string]compiler.Compiler
-	procs    *processor.Registry
-	local    *source.LocalFetcher
-	http     *source.HTTPFetcher
-	cas      *cache.Store
-}
-
-// New 组装 engine。Fetcher 按实例构建，no-cache 标志只作用于本次运行。
-func New(cfg config.Config, opts Options) (*Engine, error) {
-	cas := cache.NewStore(opts.CacheDir)
-	local, err := source.NewLocal(opts.Root, []string{"local", "testdata"}, cas)
+// Run 抓取被引用的远程源、解析合并编译，并在全部成功后原子替换 OutDir。
+func Run(ctx context.Context, cfg *config.Config, opts Options) error {
+	if opts.OutDir == "" {
+		return ob.Errorf("output directory is required")
+	}
+	rawItems, err := loadSources(ctx, cfg)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrStageWorkspace, err)
+		return err
 	}
-	httpFetcher := source.NewHTTP(source.HTTPOptions{
-		Client:      newHTTPClient(cfg),
-		CAS:         cas,
-		MetaDir:     opts.MetaDir,
-		Concurrency: cfg.Fetch.Concurrency,
-		PerHost:     cfg.Fetch.PerHost,
-		Retries:     cfg.Fetch.Retries,
-	})
-	if opts.NoCache || opts.Offline {
-		httpFetcher.DisableValidators()
+	sets := make([]rule.Set, 0, len(cfg.Rulesets))
+	for _, id := range sortedKeys(cfg.Rulesets) {
+		set, err := buildRuleset(ctx, id, cfg.Rulesets[id], rawItems)
+		if err != nil {
+			return err
+		}
+		slog.InfoContext(ctx, "ruleset built", slog.String("ruleset", id), slog.Int("rules", len(set.Rules)))
+		sets = append(sets, set)
 	}
-	parsers := map[string]parser.Parser{
-		string(parser.FormatYAML): parser.NewYAML(),
-		string(parser.FormatText): parser.NewText(),
-	}
-	compilers := map[string]compiler.Compiler{
-		string(compiler.FormatYAML): compiler.NewYAML(),
-		string(compiler.FormatText): compiler.NewText(),
-	}
-	procs := processor.NewRegistry()
-	for _, p := range processor.Builtins() {
-		procs.Register(p)
-	}
-	return &Engine{
-		cfg: cfg, opts: opts,
-		parsers: parsers, compiler: compilers, procs: procs,
-		local: local, http: httpFetcher, cas: cas,
-	}, nil
+	return stageAndCommit(ctx, cfg, sets, opts.OutDir)
 }
 
-// Close 释放 engine 资源。
-func (e *Engine) Close() error {
-	return e.local.Close()
-}
-
-// Preflight 执行网络请求前的检查：每个引用 source 的 format 均已注册
-// （PRD F01, §4.2）。
-func (e *Engine) Preflight() error {
-	for id, s := range e.cfg.Sources {
-		if _, ok := e.parsers[s.Format]; !ok {
-			return fmt.Errorf("%w: source %s has unregistered format %s", ErrStageConfig, id, s.Format)
+func loadSources(ctx context.Context, cfg *config.Config) (map[string][]string, error) {
+	ids := referencedSources(cfg)
+	for _, id := range ids {
+		src := cfg.Sources[id]
+		if src.URL == "" {
+			continue
+		}
+		if _, ok := parser.Get(src.Parser); !ok {
+			return nil, ob.With("source", id).With("parser", src.Parser).Errorf("unknown parser")
 		}
 	}
-	return nil
+	items := make([][]string, len(ids))
+	fetcher := source.NewHTTP()
+	g, ctx := errgroup.WithContext(ctx)
+	g.SetLimit(fetchConcurrency)
+	for i, id := range ids {
+		src := cfg.Sources[id]
+		g.Go(func() error {
+			raw, err := loadSource(ctx, fetcher, id, src)
+			if err != nil {
+				return err
+			}
+			items[i] = raw
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	out := make(map[string][]string, len(ids))
+	for i, id := range ids {
+		out[id] = items[i]
+	}
+	return out, nil
 }
 
-// runReport 初始化报告骨架。
-func (e *Engine) runReport() *report.RunReport {
-	return &report.RunReport{DurationsMS: map[string]int64{}}
+func loadSource(ctx context.Context, fetcher *source.HTTPFetcher, id string, src config.Source) ([]string, error) {
+	if src.URL == "" {
+		return slices.Clone(src.Entries), nil
+	}
+	p, _ := parser.Get(src.Parser) // 未知 parser 已在 loadSources 预检
+	data, err := fetcher.Fetch(ctx, src.URL)
+	if err != nil {
+		return nil, ob.With("source", id).Wrapf(err, "fetch source")
+	}
+	raw, err := p(data)
+	if err != nil {
+		return nil, ob.With("source", id).With("parser", src.Parser).Wrapf(err, "parse source")
+	}
+	return raw, nil
+}
+
+func buildRuleset(ctx context.Context, id string, rs config.Ruleset, rawItems map[string][]string) (rule.Set, error) {
+	behavior := rule.Behavior(rs.Behavior)
+	var rules []rule.Rule
+	for _, srcID := range rs.Sources {
+		converted, skipped := parser.Convert(behavior, rawItems[srcID])
+		if skipped > 0 {
+			slog.WarnContext(ctx, "skipped invalid rules",
+				slog.String("ruleset", id),
+				slog.String("source", srcID),
+				slog.Int("skipped", skipped),
+			)
+		}
+		rules = append(rules, converted...)
+	}
+	rules = rule.Dedup(rules)
+	rules = applyExclude(rules, behavior, rs.Exclude)
+	rule.SortRules(rules, behavior)
+	if len(rules) == 0 {
+		return rule.Set{}, ob.With("ruleset", id).Errorf("ruleset produced no rules")
+	}
+	return rule.Set{ID: id, Behavior: behavior, Rules: rules}, nil
+}
+
+func applyExclude(rules []rule.Rule, behavior rule.Behavior, patterns []string) []rule.Rule {
+	if behavior != rule.Domain || len(patterns) == 0 {
+		return rules
+	}
+	suffixes := make([]string, 0, len(patterns))
+	for _, p := range patterns {
+		p = strings.ToLower(strings.TrimSpace(p))
+		p = strings.TrimPrefix(p, "+.")
+		p = strings.TrimPrefix(p, ".")
+		if p != "" {
+			suffixes = append(suffixes, p)
+		}
+	}
+	if len(suffixes) == 0 {
+		return rules
+	}
+	out := make([]rule.Rule, 0, len(rules))
+	for _, r := range rules {
+		if !isExcluded(r.Value, suffixes) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func isExcluded(value string, suffixes []string) bool {
+	for _, s := range suffixes {
+		if value == s || strings.HasSuffix(value, "."+s) {
+			return true
+		}
+	}
+	return false
+}
+
+func referencedSources(cfg *config.Config) []string {
+	seen := make(map[string]struct{})
+	for _, rs := range cfg.Rulesets {
+		for _, id := range rs.Sources {
+			seen[id] = struct{}{}
+		}
+	}
+	ids := make([]string, 0, len(seen))
+	for id := range seen {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
 }

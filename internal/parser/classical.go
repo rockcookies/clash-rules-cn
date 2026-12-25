@@ -3,7 +3,7 @@ package parser
 import (
 	"strings"
 
-	"github.com/rockcookies/clash-rule-cn/internal/rule"
+	"github.com/rockcookies/clash-rules-cn/internal/rule"
 )
 
 // parseItem 按声明的 behavior 校验单条 provider 条目，并返回对应的 IR 规则。它是所有输入行和所有 YAML payload 条目的唯一语义闸口。
@@ -28,7 +28,7 @@ func parseItem(behavior rule.Behavior, raw string) (rule.Rule, error) {
 	}
 }
 
-// parseClassicalLine 解析 `KIND,value[,no-resolve]`。未知 kind 与多余 option 一律 fail-closed；策略动作（DIRECT/PROXY）不是 provider 条目，按不支持的 kind 拒绝（PRD §7.1）。
+// parseClassicalLine 解析 `KIND,value[,no-resolve]`。未知 kind 与多余 option 一律 fail-closed；策略动作（DIRECT/PROXY）不是 provider 条目，按不支持的 kind 拒绝。
 func parseClassicalLine(line string) (rule.Rule, error) {
 	parts := strings.Split(line, ",")
 	if len(parts) < 2 {
@@ -58,7 +58,7 @@ func parseClassicalLine(line string) (rule.Rule, error) {
 		}
 		return rule.Rule{Kind: kind, Value: v}, nil
 	case rule.DomainKeyword, rule.ProcessName:
-		// 原样保留：normalize 会改变匹配语义（PRD §7.1）。
+		// 原样保留：normalize 会改变匹配语义。
 		return rule.Rule{Kind: kind, Value: value}, nil
 	case rule.CIDR4, rule.CIDR6:
 		p, err := rule.NormalizePrefix(value, kind)

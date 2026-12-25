@@ -1,5 +1,0 @@
-# 私有/本地域名（PRD §4.1；不是详尽的 LAN 清单）。
-localhost
-+.lan
-+.local
-+.internal

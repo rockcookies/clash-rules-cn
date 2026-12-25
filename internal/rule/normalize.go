@@ -15,7 +15,7 @@ func isDomainLabelChar(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-'
 }
 
-// NormalizeDomain 将裸域名规范化：经 IDNA lookup 转为小写 ASCII，移除末尾的一个根点，并做逐标签健全性检查。仅适用于 EXACT/SUFFIX/SUBDOMAIN-ONLY 值——DOMAIN-KEYWORD 和 PROCESS-NAME 原样保留（PRD §7.1）。
+// NormalizeDomain 将裸域名规范化：经 IDNA lookup 转为小写 ASCII，移除末尾的一个根点，并做逐标签健全性检查。仅适用于 EXACT/SUFFIX/SUBDOMAIN-ONLY 值——DOMAIN-KEYWORD 和 PROCESS-NAME 原样保留。
 func NormalizeDomain(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	s = strings.TrimSuffix(s, ".")
@@ -63,7 +63,7 @@ func isAllDigits(s string) bool {
 	return true
 }
 
-// ParseDomainPattern 解析带 pattern 前缀的域名规则值：`+.x` → SuffixDomain，`.x` → SubdomainOnly，无前缀 → ExactDomain。M0 不支持 wildcard，直接拒绝而不是静默放宽为 suffix（PRD §7.1）。
+// ParseDomainPattern 解析带 pattern 前缀的域名规则值：`+.x` → SuffixDomain，`.x` → SubdomainOnly，无前缀 → ExactDomain。不支持 wildcard，直接拒绝而不是静默放宽为 suffix。
 func ParseDomainPattern(s string) (Kind, string, error) {
 	s = strings.TrimSpace(s)
 	if strings.ContainsRune(s, '*') {
@@ -82,7 +82,7 @@ func ParseDomainPattern(s string) (Kind, string, error) {
 	}
 }
 
-// NormalizePrefix 为显式声明的 kind 解析 classical CIDR 值：掩掉 host bits，并拒绝 mapped IPv6、zone 以及地址族不匹配（PRD §7.2）。
+// NormalizePrefix 为显式声明的 kind 解析 classical CIDR 值：掩掉 host bits，并拒绝 mapped IPv6、zone 以及地址族不匹配。
 func NormalizePrefix(value string, expected Kind) (netip.Prefix, error) {
 	p, err := netip.ParsePrefix(strings.TrimSpace(value))
 	if err != nil {

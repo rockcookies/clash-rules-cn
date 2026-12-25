@@ -3,14 +3,16 @@ on:
   push:
     tags: ['cli-v*']
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: cli-release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     env:
       GOTOOLCHAIN: local
     steps:
@@ -47,12 +49,39 @@ jobs:
             -o dist/clash-rule-cn-linux-amd64 ./cmd/clash-rule-cn
           ./dist/clash-rule-cn-linux-amd64 version
           (cd dist && sha256sum clash-rule-cn-linux-amd64 > SHA256SUMS)
+      - name: Upload CLI assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cli-dist
+          path: dist
+          if-no-files-found: error
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download CLI assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: cli-dist
+          path: dist
       - name: Publish immutable-version assets
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          gh release create "$GITHUB_REF_NAME" \
-            dist/clash-rule-cn-linux-amd64 dist/SHA256SUMS \
-            --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" \
+              dist/clash-rule-cn-linux-amd64 dist/SHA256SUMS --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              dist/clash-rule-cn-linux-amd64 dist/SHA256SUMS \
+              --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          fi
