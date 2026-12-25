@@ -1,0 +1,49 @@
+# 离线 fixture 配置（PRD §14.1）。所有 source 都是维护者本地数据，仅使用
+# 文档保留地址；本文件不触碰网络。
+version: 1
+fetch:
+  concurrency: 2
+  per_host: 1
+  timeout: 5s
+  retries: 0
+  max_source_bytes: 1048576
+  max_total_bytes: 4194304
+  allow_hosts: []
+  allow_stale: false
+cache:
+  max_bytes: 16777216
+  max_age: 24h
+validation:
+  max_drop_ratio: 0.20
+  max_growth_ratio: 1.00
+  reject_empty: true
+  max_invalid_rules: 0
+  deletion_requires_approval: true
+sources:
+  fixture-domains:
+    kind: local
+    path: testdata/fixture/domains.yaml
+    format: yaml
+    behavior: domain
+    required: true
+    min_rules: 1
+  fixture-cidr:
+    kind: local
+    path: testdata/fixture/cidr.list
+    format: text
+    behavior: ipcidr
+    required: true
+    min_rules: 1
+rulesets:
+  test-domains:
+    behavior: domain
+    inputs: [{source: fixture-domains}]
+    processors: [{type: normalize}, {type: dedup}]
+    outputs: [yaml, text]
+    min_rules: 1
+  test-cidr:
+    behavior: ipcidr
+    inputs: [{source: fixture-cidr}]
+    processors: [{type: normalize}, {type: dedup}]
+    outputs: [yaml, text]
+    min_rules: 1

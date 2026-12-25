@@ -1,0 +1,58 @@
+name: Release CLI
+on:
+  push:
+    tags: ['cli-v*']
+permissions:
+  contents: write
+concurrency:
+  group: cli-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: true
+      - name: Verify trusted tag and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^cli-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          go mod verify
+          go test -mod=readonly ./...
+          go vet ./...
+      - name: Build Linux amd64 CLI
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          go build -mod=readonly -trimpath \
+            -ldflags "-s -w -X main.version=$GITHUB_REF_NAME" \
+            -o dist/clash-rule-cn-linux-amd64 ./cmd/clash-rule-cn
+          ./dist/clash-rule-cn-linux-amd64 version
+          (cd dist && sha256sum clash-rule-cn-linux-amd64 > SHA256SUMS)
+      - name: Publish immutable-version assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" \
+            dist/clash-rule-cn-linux-amd64 dist/SHA256SUMS \
+            --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

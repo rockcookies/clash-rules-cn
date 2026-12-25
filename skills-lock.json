@@ -1,0 +1,124 @@
+{
+  "skills": {
+    "golang-code-style": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "37b35cce8f801f23b81cfe69d45a2aa40b8ccc52aee4af9818269c673177914a",
+      "skillPath": "skills/golang-code-style/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-data-structures": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "f3760f91c6a6fe527e08b08104aac5ba36fbd59557402ab9e8090da96637dd49",
+      "skillPath": "skills/golang-data-structures/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-database": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "3d09312685f9da2a12df23796550e2048a8ffcf4a058a62eb535c7527f6713ad",
+      "skillPath": "skills/golang-database/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-design-patterns": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "e7d69827e3328d8f9120e43699bbbab0073e438f0657d5b9c0bf22fd03068b8b",
+      "skillPath": "skills/golang-design-patterns/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-documentation": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "a924a144a596e0ec8120dd6f1f2e21e08b059300b7cacab9e46e99cc7bc8369e",
+      "skillPath": "skills/golang-documentation/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-error-handling": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "5d940b7ff1b310e000677b5e6d89d85417255c6cefd7f65f15601d9773aa0f76",
+      "skillPath": "skills/golang-error-handling/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-how-to": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "18753d25dd5b4cfbc42aa8bb4831e724c3499f0b3283e9cb5a88c772cf5234dd",
+      "skillPath": "skills/golang-how-to/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-lint": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "9b09f6f5e5d30ef7e4cce11436135736884bff34bc6a61a5cd4e4f8adc154441",
+      "skillPath": "skills/golang-lint/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-modernize": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "8625d424cac65d38c1aa7a746093028df5a9695a719cb1213c0d38c6da28b80e",
+      "skillPath": "skills/golang-modernize/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-naming": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "ac2d32344736ef663121c67620bf8d4e130b03af135f5032ec226b26d93e7656",
+      "skillPath": "skills/golang-naming/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-refactoring": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "a9f70326c71b308acaa1cbbcc680be32fe18a2b523f1b43dc7225e49c90b865d",
+      "skillPath": "skills/golang-refactoring/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-safety": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "c452ea87be8a8fe63e431a1a1a329d6f7d785236a530bb55d23f0789e57c1a63",
+      "skillPath": "skills/golang-safety/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-samber-oops": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "c483ddd1ab079f99e93a0a76f3bdfb54cab0991e0441d2b1a04a866a721324d8",
+      "skillPath": "skills/golang-samber-oops/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-security": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "383e43ce2d7dd28ca61b2b398e15f9c5510df8856e1018109e3f01b497de5d44",
+      "skillPath": "skills/golang-security/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-structs-interfaces": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "f0e6bc4290d9a08f6893abc407a31694afeb20678a191237b65cb4b66d22dd47",
+      "skillPath": "skills/golang-structs-interfaces/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-testing": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "52d30921baa3cc8bbeee9b8ad1772942bebbdf8db62a5edb81a587b287e918a7",
+      "skillPath": "skills/golang-testing/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    },
+    "golang-troubleshooting": {
+      "commit": "c4ae39b2019a1d7115709481a01019db81d0b7ac",
+      "computedHash": "7a00576799253d418a87c89d14187ae694a8fcb37bfb9bf6761042b14ad6c11d",
+      "skillPath": "skills/golang-troubleshooting/SKILL.md",
+      "source": "rockcookies/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

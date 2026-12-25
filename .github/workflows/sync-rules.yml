@@ -1,0 +1,140 @@
+name: Sync rules
+on:
+  schedule:
+    - cron: '17 2,8,14,20 * * *' # UTC; CST +8
+  workflow_dispatch:
+    inputs:
+      bootstrap:
+        description: 'First publish only (requires .bootstrap baseline)'
+        type: boolean
+        default: false
+      no_cache:
+        description: 'Force cold rebuild and validate'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - 'configs/**'
+      - 'local/**'
+      - 'tools.lock.json'
+      - 'scripts/install-tools.sh'
+      - 'scripts/publish-git.sh'
+      - '.github/workflows/sync-rules.yml'
+permissions:
+  contents: write
+concurrency:
+  group: rules-publish
+  cancel-in-progress: false
+jobs:
+  sync:
+    # 在 tools.lock.json 持有真实 hash 且 rules 分支完成 bootstrap 之前
+    # 保持禁用。翻转仓库变量以启用。
+    if: vars.RULES_SYNC_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Load rules baseline
+        id: base
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin refs/heads/rules:refs/remotes/origin/rules
+          base=$(git rev-parse refs/remotes/origin/rules)
+          # 提取前检查受信任分支的树；不允许链接、模块或可执行 blob。
+          python3 - "$base" <<'PYTREE'
+          import re, subprocess, sys
+          raw = subprocess.check_output(["git", "ls-tree", "-r", "-l", "-z", sys.argv[1]])
+          total = 0
+          files = set()
+          fixed = {b"manifest.json", b"SHA256SUMS", b"README.md", b".bootstrap"}
+          for entry in raw.split(b"\0"):
+              if not entry:
+                  continue
+              meta, path = entry.split(b"\t", 1)
+              mode, kind, oid, size = meta.split()
+              if mode != b"100644" or kind != b"blob" or not size.isdigit():
+                  raise SystemExit("unsupported baseline Git entry")
+              if path not in fixed and not re.fullmatch(rb"rules/[a-z0-9][a-z0-9-]{0,63}\.(yaml|list|mrs)", path):
+                  raise SystemExit("unexpected baseline path")
+              if path in files or int(size) > 32 * 1024 * 1024:
+                  raise SystemExit("duplicate or oversized baseline entry")
+              files.add(path)
+              total += int(size)
+          if not files or len(files) > 772 or total > 256 * 1024 * 1024:
+              raise SystemExit("baseline exceeds budget")
+          if b".bootstrap" in files and files != {b".bootstrap"}:
+              raise SystemExit("invalid bootstrap tree")
+          PYTREE
+          mkdir -p "$RUNNER_TEMP/crcn/baseline"
+          git archive "$base" | tar -xf - -C "$RUNNER_TEMP/crcn/baseline"
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+      - name: Install pinned tools
+        shell: bash
+        run: bash scripts/install-tools.sh tools.lock.json "$RUNNER_TEMP/crcn/tools"
+      - name: Restore public data cache
+        if: ${{ inputs.no_cache != true }}
+        id: restore
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/clash-rule-cn/v1
+          key: crcn-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            crcn-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: Sync and validate candidate
+        id: sync
+        shell: bash
+        env:
+          BOOTSTRAP: ${{ inputs.bootstrap || false }}
+          NO_CACHE: ${{ inputs.no_cache || false }}
+        run: |
+          set -euo pipefail
+          wd="$RUNNER_TEMP/crcn"
+          args=()
+          if [[ "$BOOTSTRAP" == true ]]; then args+=(--bootstrap); fi
+          if [[ "$NO_CACHE" == true ]]; then args+=(--no-cache); fi
+          "$wd/tools/clash-rule-cn" sync --config configs/rules.yaml \
+            --baseline "$wd/baseline" --out "$wd/candidate" \
+            --report "$wd/report.json" --mihomo "$wd/tools/mihomo" "${args[@]}"
+          # 退出码 0 表示候选完整且已验证，即使内容未变。
+          echo "changed=$(jq -er '.publish_changed | if type == "boolean" then tostring else error("invalid report") end' "$wd/report.json")" >> "$GITHUB_OUTPUT"
+          echo "cache_dirty=$(jq -er '.cache_dirty | if type == "boolean" then tostring else error("invalid report") end' "$wd/report.json")" >> "$GITHUB_OUTPUT"
+      - name: Publish verified rules
+        if: steps.sync.outputs.changed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: |
+          set -euo pipefail
+          wd="$RUNNER_TEMP/crcn"
+          bash scripts/publish-git.sh "$wd/candidate" "$BASE_SHA" "$GITHUB_SHA" \
+            "$wd/tools/clash-rule-cn"
+      - name: Save updated cache
+        if: ${{ success() && inputs.no_cache != true && steps.sync.outputs.cache_dirty == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/clash-rule-cn/v1
+          key: crcn-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Write summary
+        if: always()
+        shell: bash
+        run: |
+          report="$RUNNER_TEMP/crcn/report.json"
+          if [[ -f "$report" ]]; then
+            {
+              echo '## Rule sync'
+              echo '```json'
+              jq '{publish_changed,cache_dirty,release_id,counts,durations_ms,errors}' "$report"
+              echo '```'
+              echo 'Candidate status is not the publication outcome; see Publish step.'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'No validated report; inspect failed step.' >> "$GITHUB_STEP_SUMMARY"
+          fi

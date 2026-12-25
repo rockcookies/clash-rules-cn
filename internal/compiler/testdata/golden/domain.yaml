@@ -1,0 +1,4 @@
+payload:
+  - '+.example.net'
+  - 'example.org'
+  - '.only-subdomains.example'

@@ -1,0 +1,115 @@
+# 生产配置（M0）。MRS 输出与 merge-cidr 有意缺席：它们是 M1 特性，未知
+# capability 必须报错，而不是被静默忽略（PRD §4.1）。
+version: 1
+fetch:
+  concurrency: 12
+  per_host: 4
+  timeout: 30s
+  retries: 2
+  max_source_bytes: 33554432 # 每源解压后 32 MiB
+  max_total_bytes: 268435456 # 解压后总计 256 MiB
+  allow_hosts: [raw.githubusercontent.com]
+  allow_stale: false
+cache:
+  max_bytes: 536870912
+  max_age: 168h
+validation:
+  max_drop_ratio: 0.20
+  max_growth_ratio: 1.00
+  reject_empty: true
+  max_invalid_rules: 0
+  deletion_requires_approval: true
+sources:
+  loyal-direct:
+    kind: http
+    url: https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/direct.txt
+    format: yaml
+    behavior: domain
+    required: true
+    min_rules: 1000
+  loyal-cnip:
+    kind: http
+    url: https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/cncidr.txt
+    format: yaml
+    behavior: ipcidr
+    required: true
+    min_rules: 100
+  custom-direct:
+    kind: local
+    path: local/direct.list
+    format: text
+    behavior: domain
+    required: true
+    min_rules: 0
+  local-private:
+    kind: local
+    path: local/private.list
+    format: text
+    behavior: domain
+    required: true
+    min_rules: 1
+  local-lan:
+    kind: local
+    path: local/lan.list
+    format: text
+    behavior: ipcidr
+    required: true
+    min_rules: 1
+  local-feiniu:
+    kind: local
+    path: local/feiniu.list
+    format: text
+    behavior: domain
+    required: true
+    min_rules: 1
+  local-ai-cursor:
+    kind: local
+    path: local/ai-cursor.list
+    format: text
+    behavior: domain
+    required: true
+    min_rules: 1
+rulesets:
+  cn-direct:
+    behavior: domain
+    inputs:
+      - source: loyal-direct
+      - source: custom-direct
+    processors: [{type: normalize}, {type: dedup}]
+    outputs: [yaml, text]
+    min_rules: 1000
+  cn-ip:
+    behavior: ipcidr
+    inputs:
+      - source: loyal-cnip
+    processors: [{type: normalize}, {type: dedup}]
+    outputs: [yaml, text]
+    min_rules: 100
+  private-domain:
+    behavior: domain
+    inputs:
+      - source: local-private
+    processors: [{type: normalize}, {type: dedup}]
+    outputs: [yaml, text]
+    min_rules: 1
+  lan-ip:
+    behavior: ipcidr
+    inputs:
+      - source: local-lan
+    processors: [{type: normalize}, {type: dedup}]
+    outputs: [yaml, text]
+    min_rules: 1
+  feiniu:
+    behavior: domain
+    inputs:
+      - source: local-feiniu
+    processors: [{type: normalize}, {type: dedup}]
+    outputs: [yaml, text]
+    min_rules: 1
+  ai-cursor:
+    behavior: domain
+    inputs:
+      - source: local-ai-cursor
+    processors: [{type: normalize}, {type: dedup}]
+    outputs: [yaml, text]
+    min_rules: 1

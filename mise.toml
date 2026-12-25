@@ -1,0 +1,19 @@
+# 工具链版本，与 CI 保持一致（.github/workflows/*.yml 的 go-version-file: .go-version）。
+[tools]
+go = "1.27.5"
+
+[tasks.build]
+description = "Build the CLI into .work/"
+run = "go build -trimpath -o .work/clash-rule-cn ./cmd/clash-rule-cn"
+
+[tasks.test]
+description = "Run all tests"
+run = "go test ./... && go test -race ./..."
+
+[tasks.check]
+description = "Format, vet and lint"
+run = """
+go fmt ./...
+go vet ./...
+golangci-lint run
+"""

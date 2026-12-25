@@ -1,0 +1,79 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - '**.go'
+      - 'go.mod'
+      - 'go.sum'
+      - '.go-version'
+      - 'configs/**'
+      - 'local/**'
+      - 'testdata/**'
+      - 'scripts/**'
+      - 'tools.lock.json'
+      - '.github/workflows/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: true
+      - name: Static checks
+        run: |
+          test -z "$(gofmt -l .)"
+          go mod verify
+          go vet ./...
+      - name: Tests
+        run: |
+          go test -mod=readonly ./...
+          go test -mod=readonly -race ./...
+      - name: Offline fixture integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .work
+          go build -mod=readonly -trimpath -o .work/clash-rule-cn ./cmd/clash-rule-cn
+          app=.work/clash-rule-cn
+          "$app" config validate --config configs/fixture.yaml
+          "$app" sync --config configs/fixture.yaml --offline \
+            --baseline testdata/bootstrap --bootstrap \
+            --out .work/out-a --report .work/report-a.json
+          "$app" verify --snapshot .work/out-a
+          "$app" sync --config configs/fixture.yaml --offline \
+            --baseline .work/out-a --out .work/out-b --report .work/report-b.json
+          "$app" verify --snapshot .work/out-b
+          jq -e '.publish_changed == false' .work/report-b.json
+          diff -r .work/out-a/rules .work/out-b/rules
+      - name: Validate shell scripts
+        run: |
+          bash -n scripts/install-tools.sh
+          bash -n scripts/publish-git.sh
+      - name: Lint workflows (actionlint, pinned)
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$(go env GOPATH)/bin/actionlint" -color
+      - name: Vulnerability scan (govulncheck, pinned)
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+      - name: Lint Go (golangci-lint, pinned)
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+          "$(go env GOPATH)/bin/golangci-lint" run

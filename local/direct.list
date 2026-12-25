@@ -1,0 +1,2 @@
+# 追加到 cn-direct 集合的额外直连域名。
+# M0 bootstrap 时刻意留空；按需添加条目（min_rules: 0）。
