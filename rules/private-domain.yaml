@@ -1,0 +1,5 @@
+payload:
+  - 'localhost'
+  - '+.internal'
+  - '+.lan'
+  - '+.local'
