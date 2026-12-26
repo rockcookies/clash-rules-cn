@@ -3,7 +3,7 @@ module github.com/rockcookies/clash-rules-cn
 go 1.27.5
 
 require (
-	github.com/klauspost/compress v1.19.2
+	github.com/klauspost/compress v1.20.2
 	github.com/samber/oops v1.23.2
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/net v0.65.0
