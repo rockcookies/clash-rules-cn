@@ -75,12 +75,22 @@ func (c *Config) Validate() error {
 			}
 		}
 		if len(rs.Outputs) == 0 {
-			rs.Outputs = []string{"yaml"}
+			if rs.Behavior == "classical" {
+				rs.Outputs = []string{"yaml"}
+			} else {
+				rs.Outputs = []string{"yaml", "text", "mrs"}
+			}
 			c.Rulesets[id] = rs
 			continue
 		}
 		for _, out := range rs.Outputs {
-			if out != "yaml" && out != "text" {
+			switch out {
+			case "yaml", "text":
+			case "mrs":
+				if rs.Behavior == "classical" {
+					return ob.With("ruleset", id).With("output", out).Errorf("mrs output unsupported for classical behavior")
+				}
+			default:
 				return ob.With("ruleset", id).With("output", out).Errorf("unsupported output format")
 			}
 		}

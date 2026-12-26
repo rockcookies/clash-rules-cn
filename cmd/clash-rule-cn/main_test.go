@@ -39,7 +39,7 @@ rulesets:
 	if got := run([]string{"sync", "--config", cfgPath, "--out", out}); got != 0 {
 		t.Fatalf("sync returned %d", got)
 	}
-	if _, err := os.Stat(filepath.Join(out, "providers", "demo.yaml")); err != nil {
+	if _, err := os.Stat(filepath.Join(out, "rules", "demo.yaml")); err != nil {
 		t.Fatalf("output missing: %v", err)
 	}
 }

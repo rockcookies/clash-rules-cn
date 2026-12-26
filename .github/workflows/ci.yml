@@ -48,11 +48,12 @@ jobs:
           set -euo pipefail
           mkdir -p .work
           go build -mod=readonly -trimpath -o .work/clash-rule-cn ./cmd/clash-rule-cn
-          printf 'sources:\n  inline:\n    entries: ["+.example.com"]\nrulesets:\n  smoke:\n    behavior: domain\n    sources: [inline]\n    outputs: [yaml, text]\n' > "$RUNNER_TEMP/smoke.yaml"
+          printf 'sources:\n  inline:\n    entries: ["+.example.com"]\nrulesets:\n  smoke:\n    behavior: domain\n    sources: [inline]\n    outputs: [yaml, text, mrs]\n' > "$RUNNER_TEMP/smoke.yaml"
           .work/clash-rule-cn sync --config "$RUNNER_TEMP/smoke.yaml" --out "$RUNNER_TEMP/smoke-out"
-          test -s "$RUNNER_TEMP/smoke-out/providers/smoke.yaml"
-          test -s "$RUNNER_TEMP/smoke-out/providers/smoke.list"
-          grep -q '+.example.com' "$RUNNER_TEMP/smoke-out/providers/smoke.yaml"
+          test -s "$RUNNER_TEMP/smoke-out/rules/smoke.yaml"
+          test -s "$RUNNER_TEMP/smoke-out/rules/smoke.list"
+          test -s "$RUNNER_TEMP/smoke-out/rules/smoke.mrs"
+          grep -q '+.example.com' "$RUNNER_TEMP/smoke-out/rules/smoke.yaml"
       - name: Validate shell scripts
         run: |
           bash -n scripts/publish-git.sh

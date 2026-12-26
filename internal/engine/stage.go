@@ -24,14 +24,14 @@ func stageAndCommit(ctx context.Context, cfg *config.Config, sets []rule.Set, ou
 		return ob.Wrapf(err, "create staging dir")
 	}
 	cleanup := func() { _ = os.RemoveAll(stageDir) }
-	if err := os.MkdirAll(filepath.Join(stageDir, "providers"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(stageDir, "rules"), 0o755); err != nil {
 		cleanup()
-		return ob.Wrapf(err, "create staging providers dir")
+		return ob.Wrapf(err, "create staging rules dir")
 	}
 	for _, set := range sets {
 		rs := cfg.Rulesets[set.ID]
 		for _, format := range rs.Outputs {
-			path := filepath.Join(stageDir, "providers", set.ID+"."+artifactExt(format))
+			path := filepath.Join(stageDir, "rules", set.ID+"."+artifactExt(format))
 			if err := writeArtifact(ctx, format, set, path); err != nil {
 				cleanup()
 				return err
@@ -59,10 +59,15 @@ func writeArtifact(ctx context.Context, format string, set rule.Set, path string
 		return ob.Wrapf(err, "create artifact")
 	}
 	var compileErr error
-	if format == "yaml" {
+	switch format {
+	case "yaml":
 		compileErr = compiler.CompileYAML(ctx, set, f)
-	} else {
+	case "text":
 		compileErr = compiler.CompileText(ctx, set, f)
+	case "mrs":
+		compileErr = compiler.CompileMrs(ctx, set, f)
+	default:
+		compileErr = ob.With("format", format).Errorf("unsupported output format")
 	}
 	closeErr := f.Close()
 	if compileErr != nil {
@@ -75,8 +80,12 @@ func writeArtifact(ctx context.Context, format string, set rule.Set, path string
 }
 
 func artifactExt(format string) string {
-	if format == "yaml" {
+	switch format {
+	case "yaml":
 		return "yaml"
+	case "mrs":
+		return "mrs"
+	default:
+		return "list"
 	}
-	return "list"
 }

@@ -41,11 +41,11 @@ func TestRunInlineEndToEnd(t *testing.T) {
 	if err := Run(t.Context(), mustValidate(t, inlineConfig()), Options{OutDir: out}); err != nil {
 		t.Fatalf("Run error: %v", err)
 	}
-	yamlOut, err := os.ReadFile(filepath.Join(out, "providers", "demo.yaml"))
+	yamlOut, err := os.ReadFile(filepath.Join(out, "rules", "demo.yaml"))
 	if err != nil {
 		t.Fatalf("read yaml: %v", err)
 	}
-	textOut, err := os.ReadFile(filepath.Join(out, "providers", "demo.list"))
+	textOut, err := os.ReadFile(filepath.Join(out, "rules", "demo.list"))
 	if err != nil {
 		t.Fatalf("read text: %v", err)
 	}
@@ -71,6 +71,12 @@ func TestRunInlineEndToEnd(t *testing.T) {
 	if !strings.Contains(string(readme), "demo") {
 		t.Fatalf("readme missing ruleset:\n%s", readme)
 	}
+	if !strings.Contains(string(readme), "/meta/rules/") {
+		t.Fatalf("readme missing meta/rules URL:\n%s", readme)
+	}
+	if _, err := os.Stat(filepath.Join(out, "providers")); err == nil {
+		t.Fatal("providers directory should not be generated")
+	}
 	for _, absent := range []string{"manifest.json", "SHA256SUMS"} {
 		if _, err := os.Stat(filepath.Join(out, absent)); err == nil {
 			t.Fatalf("%s should not be generated", absent)
@@ -88,20 +94,20 @@ func TestRunReplacesExistingOutDir(t *testing.T) {
 			"inline": {Entries: []string{"+.new.example"}},
 		},
 		Rulesets: map[string]config.Ruleset{
-			"demo": {Behavior: "domain", Sources: []string{"inline"}},
+			"demo": {Behavior: "domain", Sources: []string{"inline"}, Outputs: []string{"yaml"}},
 		},
 	}
 	if err := Run(t.Context(), mustValidate(t, cfg), Options{OutDir: out}); err != nil {
 		t.Fatalf("second Run: %v", err)
 	}
-	data, err := os.ReadFile(filepath.Join(out, "providers", "demo.yaml"))
+	data, err := os.ReadFile(filepath.Join(out, "rules", "demo.yaml"))
 	if err != nil {
 		t.Fatalf("read yaml: %v", err)
 	}
 	if !strings.Contains(string(data), "+.new.example") || strings.Contains(string(data), "example.org") {
 		t.Fatalf("out dir not replaced:\n%s", data)
 	}
-	if _, err := os.Stat(filepath.Join(out, "providers", "demo.list")); err == nil {
+	if _, err := os.Stat(filepath.Join(out, "rules", "demo.list")); err == nil {
 		t.Fatal("stale .list file survived replacement")
 	}
 }
@@ -111,7 +117,7 @@ func TestRunEmptyRulesetFailsAndKeepsOldOutDir(t *testing.T) {
 	if err := Run(t.Context(), mustValidate(t, inlineConfig()), Options{OutDir: out}); err != nil {
 		t.Fatalf("first Run: %v", err)
 	}
-	before, err := os.ReadFile(filepath.Join(out, "providers", "demo.yaml"))
+	before, err := os.ReadFile(filepath.Join(out, "rules", "demo.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +132,7 @@ func TestRunEmptyRulesetFailsAndKeepsOldOutDir(t *testing.T) {
 	if err := Run(t.Context(), mustValidate(t, bad), Options{OutDir: out}); err == nil {
 		t.Fatal("empty ruleset accepted")
 	}
-	after, err := os.ReadFile(filepath.Join(out, "providers", "demo.yaml"))
+	after, err := os.ReadFile(filepath.Join(out, "rules", "demo.yaml"))
 	if err != nil {
 		t.Fatalf("old output damaged: %v", err)
 	}
@@ -159,7 +165,7 @@ func TestRunHTTPRemoteSource(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatalf("remote calls = %d, want 1", calls.Load())
 	}
-	data, err := os.ReadFile(filepath.Join(out, "providers", "demo.yaml"))
+	data, err := os.ReadFile(filepath.Join(out, "rules", "demo.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +184,7 @@ func TestRunRemoteFailureKeepsOldOutDir(t *testing.T) {
 	if err := Run(t.Context(), mustValidate(t, inlineConfig()), Options{OutDir: out}); err != nil {
 		t.Fatalf("first Run: %v", err)
 	}
-	before, err := os.ReadFile(filepath.Join(out, "providers", "demo.yaml"))
+	before, err := os.ReadFile(filepath.Join(out, "rules", "demo.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +204,7 @@ func TestRunRemoteFailureKeepsOldOutDir(t *testing.T) {
 	if err := Run(t.Context(), mustValidate(t, cfg), Options{OutDir: out}); err == nil {
 		t.Fatal("remote 500 accepted")
 	}
-	after, err := os.ReadFile(filepath.Join(out, "providers", "demo.yaml"))
+	after, err := os.ReadFile(filepath.Join(out, "rules", "demo.yaml"))
 	if err != nil {
 		t.Fatalf("old output damaged: %v", err)
 	}
@@ -252,7 +258,7 @@ func TestRunIPCIDRParseOption(t *testing.T) {
 	if err := Run(t.Context(), mustValidate(t, cfg), Options{OutDir: out}); err != nil {
 		t.Fatalf("Run error: %v", err)
 	}
-	data, err := os.ReadFile(filepath.Join(out, "providers", "cn-ip.yaml"))
+	data, err := os.ReadFile(filepath.Join(out, "rules", "cn-ip.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,6 +267,54 @@ func TestRunIPCIDRParseOption(t *testing.T) {
 	}
 	if strings.Contains(string(data), "not-a-cidr") {
 		t.Fatalf("non-cidr leaked: %s", data)
+	}
+}
+
+func TestRunMrsOutput(t *testing.T) {
+	cfg := &config.Config{
+		Sources: map[string]config.Source{
+			"inline": {Entries: []string{"+.example.com", "192.0.2.0/24"}},
+		},
+		Rulesets: map[string]config.Ruleset{
+			"domains": {Behavior: "domain", Sources: []string{"inline"}, Outputs: []string{"yaml", "text", "mrs"}},
+			"cidrs":   {Behavior: "ipcidr", Sources: []string{"inline"}, Outputs: []string{"mrs"}},
+		},
+	}
+	out := filepath.Join(t.TempDir(), "dist")
+	if err := Run(t.Context(), mustValidate(t, cfg), Options{OutDir: out}); err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	for _, name := range []string{"rules/domains.mrs", "rules/cidrs.mrs"} {
+		info, err := os.Stat(filepath.Join(out, filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatalf("%s missing: %v", name, err)
+		}
+		if info.Size() == 0 {
+			t.Fatalf("%s is empty", name)
+		}
+	}
+}
+
+func TestRunCanonicalizesDomainRules(t *testing.T) {
+	cfg := &config.Config{
+		Sources: map[string]config.Source{
+			"inline": {Entries: []string{"+.example.com", "sub.example.com", "example.com", ".example.com", "other.net"}},
+		},
+		Rulesets: map[string]config.Ruleset{
+			"demo": {Behavior: "domain", Sources: []string{"inline"}, Outputs: []string{"yaml", "text"}},
+		},
+	}
+	out := filepath.Join(t.TempDir(), "dist")
+	if err := Run(t.Context(), mustValidate(t, cfg), Options{OutDir: out}); err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "rules", "demo.list"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "other.net\n+.example.com\n"
+	if string(data) != want {
+		t.Fatalf("canonicalized text = %q, want %q", data, want)
 	}
 }
 
@@ -277,7 +331,7 @@ func TestRunClassicalPreservesOrder(t *testing.T) {
 	if err := Run(t.Context(), mustValidate(t, cfg), Options{OutDir: out}); err != nil {
 		t.Fatalf("Run error: %v", err)
 	}
-	data, err := os.ReadFile(filepath.Join(out, "providers", "classic.list"))
+	data, err := os.ReadFile(filepath.Join(out, "rules", "classic.list"))
 	if err != nil {
 		t.Fatal(err)
 	}

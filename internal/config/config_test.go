@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,14 +38,54 @@ func TestLoadNonStrictIgnoresUnknownFields(t *testing.T) {
 	}
 }
 
-func TestValidateDefaultsOutputsToYaml(t *testing.T) {
+func TestValidateDefaultsOutputs(t *testing.T) {
 	cfg, err := loadString(t, minimalConfig)
 	if err != nil {
 		t.Fatalf("Load error: %v", err)
 	}
-	got := cfg.Rulesets["demo"].Outputs
-	if len(got) != 1 || got[0] != "yaml" {
-		t.Fatalf("outputs = %v, want [yaml]", got)
+	if got, want := cfg.Rulesets["demo"].Outputs, []string{"yaml", "text", "mrs"}; !slices.Equal(got, want) {
+		t.Fatalf("domain outputs = %v, want %v", got, want)
+	}
+	classical := `sources:
+  inline:
+    entries: ['DOMAIN-SUFFIX,example.com']
+rulesets:
+  mixed:
+    behavior: classical
+    sources: [inline]
+`
+	classicalCfg, err := loadString(t, classical)
+	if err != nil {
+		t.Fatalf("Load error: %v", err)
+	}
+	if got, want := classicalCfg.Rulesets["mixed"].Outputs, []string{"yaml"}; !slices.Equal(got, want) {
+		t.Fatalf("classical outputs = %v, want %v", got, want)
+	}
+}
+
+func TestValidateAcceptsMrsForDomainAndIPCIDR(t *testing.T) {
+	content := `sources:
+  inline:
+    entries: ['+.example.com', '192.0.2.0/24']
+rulesets:
+  domains:
+    behavior: domain
+    sources: [inline]
+    outputs: [yaml, text, mrs]
+  cidrs:
+    behavior: ipcidr
+    sources: [inline]
+    outputs: [mrs]
+`
+	cfg, err := loadString(t, content)
+	if err != nil {
+		t.Fatalf("Load error: %v", err)
+	}
+	if !slices.Equal(cfg.Rulesets["domains"].Outputs, []string{"yaml", "text", "mrs"}) {
+		t.Fatalf("domain outputs = %v", cfg.Rulesets["domains"].Outputs)
+	}
+	if !slices.Equal(cfg.Rulesets["cidrs"].Outputs, []string{"mrs"}) {
+		t.Fatalf("ipcidr outputs = %v", cfg.Rulesets["cidrs"].Outputs)
 	}
 }
 
@@ -59,10 +100,19 @@ func TestValidateErrors(t *testing.T) {
   x:
     entries: ['example.com']
 `,
-		"invalid behavior":     strings.Replace(minimalConfig, "behavior: domain", "behavior: bogus", 1),
-		"empty sources list":   strings.Replace(minimalConfig, "sources: [remote, inline]", "sources: []", 1),
-		"unknown source ref":   strings.Replace(minimalConfig, "sources: [remote, inline]", "sources: [missing]", 1),
-		"invalid output":       minimalConfig + "    outputs: [yaml, mrs]\n",
+		"invalid behavior":   strings.Replace(minimalConfig, "behavior: domain", "behavior: bogus", 1),
+		"empty sources list": strings.Replace(minimalConfig, "sources: [remote, inline]", "sources: []", 1),
+		"unknown source ref": strings.Replace(minimalConfig, "sources: [remote, inline]", "sources: [missing]", 1),
+		"invalid output":     minimalConfig + "    outputs: [yaml, bogus]\n",
+		"classical mrs output": `sources:
+  inline:
+    entries: ['DOMAIN-SUFFIX,example.com']
+rulesets:
+  mixed:
+    behavior: classical
+    sources: [inline]
+    outputs: [yaml, mrs]
+`,
 		"url source no parser": strings.Replace(minimalConfig, "    parser: text\n", "", 1),
 	}
 	for name, content := range tests {

@@ -70,6 +70,20 @@ sources:
     url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/steam.yaml
     parser: yaml
 
+  # ==================== 代理 / GFW / 广告拦截 ====================
+  loyal-proxy:
+    url: https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/proxy.txt
+    parser: yaml
+  loyal-gfw:
+    url: https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/gfw.txt
+    parser: yaml
+  loyal-reject:
+    url: https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/reject.txt
+    parser: yaml
+  loyal-telegram-cidr:
+    url: https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/telegramcidr.txt
+    parser: yaml
+
   # ==================== 本地自定义 ====================
   custom-direct:
     entries: []
@@ -87,96 +101,114 @@ rulesets:
   private-domain:
     behavior: domain
     sources: [local-private]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   lan-ip:
     behavior: ipcidr
     sources: [local-lan, mcx-private]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   feiniu:
     behavior: domain
     sources: [local-feiniu]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
 
   # --- 国内直连 ---
   cn-direct:
     behavior: domain
     sources: [loyal-direct, mcx-geolocation-cn, custom-direct]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   cn-ip:
     behavior: ipcidr
     sources: [loyal-cncidr]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   non-cn:
     behavior: domain
     sources: [mcx-geolocation-!cn]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
 
   # --- 国内应用 ---
   bilibili:
     behavior: domain
     sources: [mcx-bilibili]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   douyin:
     behavior: domain
     sources: [mcx-douyin]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   tencent:
     behavior: domain
     sources: [mcx-tencent]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
 
   # --- AI ---
   ai-openai:
     behavior: domain
     sources: [mcx-openai, local-openai-static]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   ai-anthropic:
     behavior: domain
     sources: [mcx-anthropic]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   ai-gemini:
     behavior: domain
     sources: [mcx-google-gemini]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   ai-cursor:
     behavior: domain
     sources: [mcx-cursor]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
 
   # --- 常用平台 / 流媒体 / 游戏 ---
   google:
     behavior: domain
     sources: [mcx-google]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   microsoft:
     behavior: domain
     sources: [mcx-microsoft]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   apple:
     behavior: domain
     sources: [mcx-apple]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   youtube:
     behavior: domain
     sources: [mcx-youtube]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   netflix:
     behavior: domain
     sources: [mcx-netflix]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   disney:
     behavior: domain
     sources: [mcx-disney]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   tiktok:
     behavior: domain
     sources: [mcx-tiktok]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
   telegram:
     behavior: domain
     sources: [mcx-telegram]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
+  telegram-ip:
+    behavior: ipcidr
+    sources: [loyal-telegram-cidr]
+    outputs: [yaml, text, mrs]
   steam:
     behavior: domain
     sources: [mcx-steam]
-    outputs: [yaml, text]
+    outputs: [yaml, text, mrs]
+
+  # --- 代理 / GFW / 广告拦截 ---
+  proxy:
+    behavior: domain
+    sources: [loyal-proxy]
+    outputs: [yaml, text, mrs]
+  gfw:
+    behavior: domain
+    sources: [loyal-gfw]
+    outputs: [yaml, text, mrs]
+  reject:
+    behavior: domain
+    sources: [loyal-reject]
+    outputs: [yaml, text, mrs]

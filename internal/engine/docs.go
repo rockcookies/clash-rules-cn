@@ -26,15 +26,15 @@ rule-providers:
     type: http
     behavior: domain
     format: yaml
-    url: https://raw.githubusercontent.com/rockcookies/clash-rules-cn/rule/providers/cn-direct.yaml
-    path: ./providers/cn-direct.yaml
+    url: https://raw.githubusercontent.com/rockcookies/clash-rules-cn/meta/rules/cn-direct.yaml
+    path: ./rules/cn-direct.yaml
     interval: 86400
 
 rules:
   - RULE-SET,cn-direct,DIRECT
 ` + "```" + `
 
-Use ` + "`format: text`" + ` to consume a ` + "`.list`" + ` file.
+Use ` + "`format: text`" + ` to consume a ` + "`.list`" + ` file, or ` + "`format: mrs`" + ` to consume a ` + "`.mrs`" + ` file (domain/ipcidr only).
 `))
 
 type readmeRuleset struct {
@@ -50,7 +50,7 @@ func generateReadme(sets []rule.Set, cfg *config.Config) []byte {
 		rs := cfg.Rulesets[set.ID]
 		files := make([]string, 0, len(rs.Outputs))
 		for _, format := range rs.Outputs {
-			files = append(files, fmt.Sprintf("`providers/%s.%s`", set.ID, artifactExt(format)))
+			files = append(files, fmt.Sprintf("`rules/%s.%s`", set.ID, artifactExt(format)))
 		}
 		items = append(items, readmeRuleset{
 			ID:       set.ID,

@@ -115,6 +115,7 @@ func buildRuleset(ctx context.Context, id string, rs config.Ruleset, rawItems ma
 	}
 	rules = rule.Dedup(rules)
 	rules = applyExclude(rules, behavior, rs.Exclude)
+	rules = rule.Canonicalize(rules, behavior)
 	rule.SortRules(rules, behavior)
 	if len(rules) == 0 {
 		return rule.Set{}, ob.With("ruleset", id).Errorf("ruleset produced no rules")
