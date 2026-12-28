@@ -89,6 +89,8 @@ sources:
     entries: []
   local-openai-static:
     entries: ['+.oaistatic.com', '+.oaiusercontent.com']
+  local-cursor-static:
+    entries: ['downloads.cursor.com', 'downloader.cursor.sh', 'cursor.blob.core.windows.net']
   local-private:
     entries: ['localhost', '+.lan', '+.local', '+.internal']
   local-lan:
@@ -142,7 +144,7 @@ rulesets:
   # --- AI ---
   ai-openai:
     behavior: domain
-    sources: [mcx-openai, local-openai-static]
+    sources: [mcx-openai]
     outputs: [yaml, text, mrs]
   ai-anthropic:
     behavior: domain
@@ -155,6 +157,10 @@ rulesets:
   ai-cursor:
     behavior: domain
     sources: [mcx-cursor]
+    outputs: [yaml, text, mrs]
+  ai-static:
+    behavior: domain
+    sources: [local-openai-static, local-cursor-static]
     outputs: [yaml, text, mrs]
 
   # --- 常用平台 / 流媒体 / 游戏 ---
