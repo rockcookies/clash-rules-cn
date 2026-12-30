@@ -90,30 +90,30 @@ sources:
   # ==================== 本地自定义 ====================
   custom-direct:
     entries: []
-  local-openai-static:
+  custom-openai-static:
     entries: ['+.oaistatic.com', '+.oaiusercontent.com']
-  local-cursor-static:
+  custom-cursor-static:
     entries: ['downloads.cursor.com', 'downloader.cursor.sh', 'cursor.blob.core.windows.net']
-  local-private:
+  custom-private:
     entries: ['localhost', '+.lan', '+.local', '+.internal']
-  local-lan:
+  custom-lan:
     entries: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7']
-  local-feiniu:
+  custom-lan-feiniu:
     entries: ['+.fn.com', '+.idc1.fn', '+.beta1.fn', '+.inner.rt-mart.com']
 
 rulesets:
   # --- 局域网 / 私有 / 内网 ---
   private-domain:
     behavior: domain
-    sources: [local-private]
+    sources: [custom-private]
     outputs: [yaml, text, mrs]
   lan-ip:
     behavior: ipcidr
-    sources: [local-lan, mcx-private]
+    sources: [custom-lan, mcx-private]
     outputs: [yaml, text, mrs]
-  feiniu:
+  lan-feiniu:
     behavior: domain
-    sources: [local-feiniu]
+    sources: [custom-lan-feiniu]
     outputs: [yaml, text, mrs]
 
   # --- 国内直连 ---
@@ -163,7 +163,7 @@ rulesets:
     outputs: [yaml, text, mrs]
   ai-static:
     behavior: domain
-    sources: [local-openai-static, local-cursor-static]
+    sources: [custom-openai-static, custom-cursor-static]
     outputs: [yaml, text, mrs]
 
   # --- 常用平台 / 流媒体 / 游戏 ---
